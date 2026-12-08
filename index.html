@@ -857,6 +857,41 @@ main > .sub{animation-delay:.03s}
 /* ---------- logo que se desvanece y vuelve a aparecer ---------- */
 @keyframes logoRespira{0%,100%{opacity:1;filter:drop-shadow(0 0 8px rgba(255,46,76,.55))}50%{opacity:.12;filter:drop-shadow(0 0 0 rgba(255,46,76,0))}}
 .top .logo img{animation:logoRespira 3.6s ease-in-out infinite}
+/* =====================================================================
+   RENDIMIENTO EN LA TABLET DEL OPERADOR
+   ===================================================================== */
+/* logo: solo cambia su transparencia (lo hace la tarjeta gráfica, no redibuja el encabezado);
+   el título y el subtítulo quedan fijos */
+@keyframes logoSuave{0%,100%{opacity:1}50%{opacity:.2}}
+.top .logo img{animation:logoSuave 3.6s ease-in-out infinite;will-change:opacity;filter:none}
+.top .titles,.top .titles *{animation:none!important;opacity:1}
+.top .pto{text-shadow:none}
+.top .chispas{display:none}
+/* "toca hoy": el pulso usa una capa aparte que solo crece y se desvanece */
+.sd.toca .ic{animation:none;box-shadow:none}
+.sd.toca .ic::after{content:'';position:absolute;inset:-2px;border-radius:50%;border:2px solid rgba(255,255,255,.55);animation:tocaOnda 2.4s ease-out infinite;will-change:transform,opacity}
+@keyframes tocaOnda{0%{transform:scale(1);opacity:.8}70%,100%{transform:scale(1.5);opacity:0}}
+/* líneas sin actividades */
+.tile.sin-act{opacity:.6}
+.tile.sin-act .big{font-size:32px}
+.vacia-box{max-width:620px;padding:10px 0 30px}
+/* sin desenfoques en ningún dispositivo: son lo más pesado al desplazarse en tablets */
+.sheet,.flow,body.form-mode .dock{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+.sheet{background:rgba(255,255,255,.96)}
+.flow{background:rgba(250,251,253,.98)}
+body.form-mode .dock{background:rgba(255,255,255,.98)}
+/* pantallas táctiles (tablets y teléfonos): entrada sin desenfoque y sin brillos extra */
+@media (hover:none),(pointer:coarse){
+  .sheet,.flow,body.form-mode .dock,.tile,.wk-sum,.card{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  .sheet{background:rgba(255,255,255,.96)}
+  .flow{background:rgba(250,251,253,.98)}
+  body.form-mode .dock{background:rgba(255,255,255,.98)}
+  @keyframes aparecerTactil{0%{opacity:.001;transform:translateY(6px)}}
+  main > .lead,main > .sub,.wk-sum,.tiles > .tile,.done > .card,.adm-link{animation-name:aparecerTactil}
+  .cel-ic{filter:none}
+  .cel-check{filter:none;box-shadow:none}
+  .tile:hover{box-shadow:var(--acc,0 0 #0000),inset 0 1px 0 rgba(255,255,255,.12),0 18px 34px -20px rgba(40,0,8,.8)}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 </style>
@@ -1077,29 +1112,71 @@ function route(){
 function _route(){
   document.body.classList.remove('form-mode');
   const [, pais, unidad, linea] = RUTA.replace(/^#/,'').split('/').map(decodeURIComponent);
+  const ck = `${pais}|${unidad}|${linea}`;
+  const esForm = !!(pais && ORG[pais] && unidad && ORG[pais].unidades[unidad] && linea && CAT[ck]);
+  if (F && !(esForm && F.CK === ck)) salirDelFormulario();   // se fue a otra pantalla: guarda y suelta la línea
+  else if (F){ clearTimeout(tGuardar); if (F.tocado && !F.enviado) store.set(F.key, F.st); }
   $('#dockSlot').innerHTML = '';
   if (pais === 'admin') return vistaAdmin();
-  if (pais && ORG[pais] && unidad && ORG[pais].unidades[unidad] && linea && CAT[`${pais}|${unidad}|${linea}`]) return vistaFormulario(pais, unidad, linea);
+  if (esForm && !valDe(pais, unidad, linea) && !lineItems(ck).length) return vistaSinActividades(pais, unidad, linea);
+  if (esForm) return vistaFormulario(pais, unidad, linea);
   if (pais && ORG[pais] && unidad && ORG[pais].unidades[unidad]) return vistaLineas(pais, unidad);
   if (pais && ORG[pais]) return vistaUnidades(pais);
   return vistaInicio();
+}
+/* Al salir de una línea: se guarda en la tablet lo que faltaba, se sube el avance si había
+   cambios pendientes y la línea se suelta (así una respuesta tardía del servidor ya no
+   puede volver a abrirla). */
+function salirDelFormulario(){
+  const yo = F; if (!yo) return;
+  clearTimeout(tGuardar);
+  if (yo.tocado && !yo.enviado){
+    store.set(yo.key, yo.st);
+    if (tServidor){ clearTimeout(tServidor); tServidor = null; if (!yo.val) subirAvance(yo); }
+  }
+  F = null;
+}
+/* Línea sin actividades cargadas: no hay checklist que llenar ni avance que guardar. */
+function vistaSinActividades(pais, unidad, linea){
+  const p = ORG[pais];
+  crumbs([{t:p.nombre, h:`#/${pais}`}, {t:unidad, h:`#/${pais}/${encodeURIComponent(unidad)}`}, {t:'Línea ' + linea}]);
+  $('#view').innerHTML = `<div class="vacia-box" role="status">
+      <h2 class="lead">Línea ${esc(linea)}<span class="pto">.</span></h2>
+      <p class="sub">Esta línea todavía no tiene actividades de autónomo cargadas, así que no hay checklist que llenar.</p>
+      <p class="sub">Cuando se carguen sus actividades aparecerá aquí automáticamente.</p>
+      <a class="btn pri" href="#/${pais}/${encodeURIComponent(unidad)}" data-volver style="text-decoration:none;display:inline-flex;align-items:center;margin-top:10px">Volver a las líneas</a>
+    </div>`;
 }
 /* La navegación no depende de que el navegador cambie la URL: así funciona
    igual abierto como archivo, en vista previa o dentro de Apps Script. */
 let RUTA = (() => { try { return location.hash || '#/'; } catch(e){ return '#/'; } })();
 function ir(ruta){
+  const antes = RUTA;
   RUTA = ruta || '#/';
-  try { if (location.hash !== RUTA) history.pushState(null, '', RUTA); } catch(e){}
+  try { if (location.hash !== RUTA) history.pushState({ desde: antes }, '', RUTA); } catch(e){}
   route(); window.scrollTo(0,0);
+}
+/* Volver a la pantalla anterior: si venimos de ahí, se retrocede en el historial
+   (así el botón "atrás" de la tablet no regresa a la línea que se acaba de dejar). */
+function volverA(ruta){
+  let st = null; try { st = history.state; } catch(e){}
+  if (st && st.desde === ruta){ try { history.back(); return; } catch(e){} }
+  ir(ruta);
 }
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href^="#"]');
   if (!a) return;
   e.preventDefault();
-  ir(a.getAttribute('href'));
+  const href = a.getAttribute('href');
+  if (a.classList.contains('back') || a.hasAttribute('data-volver')) volverA(href); else ir(href);
 });
-window.addEventListener('popstate', () => { try { RUTA = location.hash || '#/'; } catch(e){} route(); });
-window.addEventListener('hashchange', () => { try { RUTA = location.hash || '#/'; } catch(e){} route(); });
+function alNavegar(){
+  let r = '#/'; try { r = location.hash || '#/'; } catch(e){}
+  if (r === RUTA && $('#view').childElementCount) return;      // popstate y hashchange llegan juntos: se carga una sola vez
+  RUTA = r; route(); window.scrollTo(0, 0);
+}
+window.addEventListener('popstate', alNavegar);
+window.addEventListener('hashchange', alNavegar);
 
 function vistaInicio(){
   crumbs([]);
@@ -1169,11 +1246,17 @@ function vistaLineas(pais, unidad){
     const V = valDe(pais, unidad, l);
     if (V) return tileValidacion(pais, unidad, l, V);
     const its = lineItems(`${pais}|${unidad}|${l}`);
+    if (!its.length) return `<a class="tile line sin-act" href="#/${pais}/${encodeURIComponent(unidad)}/${encodeURIComponent(l)}">
+      <span class="big">${esc(l)}</span>
+      <span class="meta">Todavía no tiene actividades cargadas</span>
+    </a>`;
     let draft = store.get(draftKey(pais, unidad, l), null);
     if (avanceViejo(pais, unidad, l, draft)) { store.del(draftKey(pais, unidad, l)); draft = null; }
     const u = ultimos(l)[0], sv = AVANCES[`${pais}|${unidad}|${l}`];
     const local = draft ? Object.values(draft.resp||{}).filter(r => r.r).length : 0;
-    const usaSrv = sv && (sv.upd||0) > ((draft && draft.upd) || 0);
+    if (draft && avanceInutil(draft)) draft = null;
+    const iniSem = new Date(semanaActual().ini + 'T00:00:00').getTime();
+    const usaSrv = sv && (sv.upd||0) > ((draft && draft.upd) || 0) && (sv.upd||0) >= iniSem && (sv.respondidas||0) > 0;
     const avance = usaSrv ? sv.respondidas : local;
     const quien = usaSrv && sv.operador ? sv.operador : (draft && draft.meta ? draft.meta.operador : '');
     const E = estadoSemana(pais, unidad, l, S, avance);
@@ -1759,7 +1842,7 @@ function vistaFormulario(pais, unidad, linea){
   const quien = (store.get(OPS_KEY, {}) || {})[CK] || {};   // último operador y líder que llenaron esta línea en esta tablet
   const base = { meta:{ fecha:hoy(), turno:'', operador:quien.ultimo||'', supervisor:quien.sup||'', estado:'', alcance:'todas', obsGeneral:'' }, resp:{} };
   let saved = store.get(key, null);
-  if (avanceViejo(pais, unidad, linea, saved)) { store.del(key); saved = null; }
+  if (avanceViejo(pais, unidad, linea, saved) || (saved && avanceInutil(saved))) { store.del(key); saved = null; }
   F = { pais, unidad, linea, key, CK, items, st: saved && saved.meta ? saved : base, tocado: false };
   F.prellenado = !(saved && saved.meta) && !!quien.ultimo;
   F.ops = operadoresDe(CK, pais, unidad, linea);
@@ -1958,15 +2041,24 @@ async function traeAvanceServidor(){
   try {
     const r = await api('avance', { clave: yo.CK });
     const a = r.avance;
-    if (!a || F !== yo || yo.tocado) return;
+    if (!a || F !== yo || yo.tocado || !document.getElementById('secs')) return;   // ya salió de la línea: no se vuelve a abrir
     if (a.firma !== firma(CAT[yo.CK])) return;                 // cambiaron las actividades de la línea: no se mezcla
     if ((Number(a.upd)||0) <= (yo.st.upd||0)) return;          // lo del teléfono es igual o más nuevo
     const st = JSON.parse(a.datos);
-    if (!st || !st.meta) return;
+    if (avanceInutil(st)) return;                               // vacío o de una semana pasada: no se carga
     store.set(yo.key, st);
     vistaFormulario(yo.pais, yo.unidad, yo.linea);
     toast(`Se cargó el avance guardado: ${respondidas()}/${F.items.length} respondidas`);
   } catch(e){}
+}
+/* Un avance no sirve si no tiene ni una respuesta o si es de una semana pasada
+   (evita que se cargue un avance viejo, p. ej. del 26/11 con 0 respondidas). */
+function avanceInutil(st){
+  if (!st || !st.meta) return true;
+  const n = Object.values(st.resp || {}).filter(r => r && r.r).length;
+  if (!n) return true;
+  const f = fechaSem(st.meta.fecha) || (st.upd ? isoLocal(new Date(st.upd)) : '');
+  return !!f && f < semanaActual().ini;
 }
 /* El avance de este teléfono ya no sirve si, después de guardarlo, alguien envió completo
    el checklist de esa línea (el servidor ya no tiene avance y sí tiene un envío más reciente). */
@@ -1977,10 +2069,11 @@ function avanceViejo(pais, unidad, linea, draft){
                                    Date.parse(c.fechaRegistro) > t);
 }
 let tServidor = null;
-function subirAvance(){
-  clearTimeout(tServidor);
-  if (!F || F.val || !hayServidor()) return Promise.resolve(false);
-  const yo = F, n = respondidas();
+function subirAvance(yo){
+  yo = yo || F;
+  if (yo === F) clearTimeout(tServidor);
+  if (!yo || yo.val || yo.enviado || !hayServidor()) return Promise.resolve(false);
+  const n = Object.values(yo.st.resp || {}).filter(r => r && r.r).length;
   const p = { clave: yo.CK, pais: ORG[yo.pais].nombre, unidad: yo.unidad, linea: yo.linea, respondidas: n, total: yo.items.length,
               operador: (yo.st.meta.operador||'').trim(), upd: yo.st.upd || Date.now(), firma: firma(CAT[yo.CK]), datos: JSON.stringify(yo.st) };
   estadoAvance('Guardando avance…');
@@ -1998,7 +2091,7 @@ async function guardarYSalir(){
   const n = respondidas(), tot = F.items.length, l = F.linea;
   toast(ok ? `Avance guardado (${n}/${tot}). Al volver a la línea ${l} continúas donde te quedaste.`
            : `Avance guardado en este teléfono (${n}/${tot}). Sin conexión: se sube al servidor cuando vuelvas a abrir la línea con señal.`);
-  ir(`#/${F.pais}/${encodeURIComponent(F.unidad)}`);
+  volverA(`#/${F.pais}/${encodeURIComponent(F.unidad)}`);
 }
 async function empezarDeNuevo(){
   if (!F || !confirm('¿Borrar el avance guardado de esta línea y empezar el checklist desde cero?')) return;
@@ -2068,8 +2161,9 @@ let tGuardar;
 function guardar(){
   if (!F) return;
   F.st.upd = Date.now(); F.tocado = true;
-  clearTimeout(tGuardar); tGuardar = setTimeout(() => store.set(F.key, F.st), 250);
-  clearTimeout(tServidor); tServidor = setTimeout(subirAvance, 3000);
+  const yo = F;
+  clearTimeout(tGuardar); tGuardar = setTimeout(() => { if (!yo.enviado) store.set(yo.key, yo.st); }, 250);
+  clearTimeout(tServidor); tServidor = setTimeout(() => { tServidor = null; subirAvance(yo); }, 3000);
   estadoAvance('Cambios sin subir…');
   pintarSiguiente();
 }
@@ -2237,7 +2331,7 @@ async function enviar(){
   store.set(HIST_KEY, h.slice(0,80));
   // 1) se guarda primero en el teléfono, 2) se muestra el resultado al instante, 3) se envía por detrás
   const p = store.get(PEND_KEY, []); p.push(envio); store.set(PEND_KEY, p);
-  store.del(F.key);
+  store.del(F.key); F.enviado = true; clearTimeout(tGuardar);
   if (F.val) store.set(F.key + ':quien', { operador: envio.checklist.operador, supervisor: envio.checklist.supervisor });
   vistaResultado(envio, 'enviando');
   const conCelebra = celebrarEnvio(F.CK, envio.checklist);
@@ -2279,7 +2373,7 @@ function vistaResultado(envio, estado, motivo){
         <dt>Folio</dt><dd>${esc(c.id)}</dd>
       </dl>
       <div class="actions">
-        <a class="btn pri" href="#/${F.pais}/${encodeURIComponent(F.unidad)}" style="text-decoration:none;display:inline-flex;align-items:center">Ir a líneas</a>
+        <a class="btn pri" href="#/${F.pais}/${encodeURIComponent(F.unidad)}" data-volver style="text-decoration:none;display:inline-flex;align-items:center">Ir a líneas</a>
         ${F.val ? `<a class="btn sec" href="#/${F.pais}/${encodeURIComponent(F.unidad)}/${encodeURIComponent(F.linea)}" style="text-decoration:none;display:inline-flex;align-items:center">Siguiente validación</a>` : ''}
         <button class="btn sec" id="csv" type="button">Descargar CSV</button>
       </div>
@@ -2621,7 +2715,7 @@ function chispas(){
 }
 
 /* ---------- arranque ---------- */
-chispas();
+/* chispas(): desactivadas, cargaban de más a las tablets de planta */
 if (LOGO_SRC) $('#logoSlot').innerHTML = `<img src="${LOGO_SRC}" alt="Multi">`;
 window.addEventListener('online', () => enviarPendientes(false));
 aplicarCatalogo(store.get(ACT_KEY, null) || BASE_ACT);
